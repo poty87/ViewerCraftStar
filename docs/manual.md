@@ -90,6 +90,10 @@ LightCraft closed, after a backup) and the dot disappears when the index confirm
 
 Tap a photo to open it full screen: swipe left and right, pinch to zoom, tap to hide the controls.
 
+Unedited **Ultra HDR** photos from recent phones (JPEGs with a *gain map*, like the Pixel's) are shown in HDR, as in
+Google Photos: the screen shows highlights brighter than normal white. Needs Android 14 or later and an HDR screen.
+Edited photos show the PC's preview, without HDR: LightCraft develops these JPEGs as ordinary photos.
+
 - **At the top:** *Back*, position and date; *Edited* if it has develop settings (tap it to see the original); **Faces**
   (the names of the people; those guessed by PresetCraftAppLicator have a dashed border: tap to confirm or change them),
   **Move to LightCraft's trash**, **Download to the phone**, **Develop** (the editor), **Info** (shooting data, file,

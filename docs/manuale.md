@@ -93,6 +93,10 @@ LightCraft (con LightCraft chiuso, dopo un backup) e il pallino sparisce quando 
 Un tocco su una foto la apre a tutto schermo: scorri a destra e sinistra, due dita per ingrandire, un tocco per
 nascondere i comandi.
 
+Le foto **Ultra HDR** dei telefoni recenti (JPEG con *gain map*, come quelle dei Pixel) non ritoccate si vedono in HDR,
+come in Google Foto: lo schermo mostra le luci più chiare del bianco normale. Serve Android 14 o successivo e uno schermo
+HDR. Le foto ritoccate mostrano l'anteprima del PC, senza HDR: LightCraft sviluppa questi JPEG come foto normali.
+
 - **In alto:** *Indietro*, posizione e data; *Modificata* se ha uno sviluppo (toccalo per vedere l'originale); **Volti**
   (i nomi delle persone; quelli dati da soli da PresetCraftAppLicator hanno il bordo tratteggiato: un tocco per
   confermarli o cambiarli), **Nel cestino di LightCraft**, **Scarica sul telefono**, **Sviluppa** (l'editor),
