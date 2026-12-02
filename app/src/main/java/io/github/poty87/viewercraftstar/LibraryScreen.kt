@@ -68,6 +68,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -159,8 +160,16 @@ internal fun RemoteImage(lib: LibraryViewModel, photo: LibPhoto, maxSide: Int, m
         value = withContext(Dispatchers.IO) {
             pendingDev?.let { decodeSampled(DevelopPending.file(context, idx.library, photo.id), maxSide) }
                 ?: (if (maxSide <= RemotePreview.THUMB) RemotePreview.cachedThumb(context, idx.library, photo, dev) else null)
-                ?: runCatching { RemotePreview.load(context, lib.settings.nas, idx, photo, maxSide, dev) }.getOrNull()
+                ?: runCatching { RemotePreview.load(context, lib.settings.nas, idx, photo, maxSide, dev,
+                    preferHdr = photo.id !in lib.developed) }.getOrNull()
         } ?: value
+    }
+    // foto con gain map a schermo intero: la finestra passa in HDR (le luci si accendono come in Google Foto)
+    val hdr = maxSide > RemotePreview.THUMB && android.os.Build.VERSION.SDK_INT >= 34 && bmp?.hasGainmap() == true
+    if (hdr) DisposableEffect(Unit) {
+        val activity = HdrWindow.activityOf(context)
+        activity?.let { HdrWindow.acquire(it) }
+        onDispose { activity?.let { HdrWindow.release(it) } }
     }
     Box(modifier.background(C.card), contentAlignment = Alignment.Center) {
         val b = bmp

@@ -111,8 +111,39 @@ object RemotePreview {
         return if (f.exists()) BitmapFactory.decodeFile(f.path)?.also { memory.put(key, it) } else null
     }
 
+    /** Foto con gain map già controllate ("libreria:id" -> sì/no), per non rileggere l'inizio del file ogni volta. */
+    private val gainmapKnown = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
+    /**
+     * JPEG con gain map (Ultra HDR dei telefoni, ISO 21496-1): lo dice l'XMP all'inizio del file. Su uno schermo HDR
+     * la gain map schiarisce le luci oltre il bianco normale, come fa Google Foto.
+     */
+    fun hasGainmapMarker(head: ByteArray): Boolean =
+        listOf("hdrgm:", "Semantic=\"GainMap\"", "urn:iso:std:iso:ts:21496").any { indexOf(head, it.toByteArray()) >= 0 }
+
+    private fun indexOf(data: ByteArray, what: ByteArray): Int {
+        outer@ for (i in 0..data.size - what.size) {
+            for (j in what.indices) if (data[i + j] != what[j]) continue@outer
+            return i
+        }
+        return -1
+    }
+
+    /**
+     * `preferHdr`: per una foto non ritoccata in JPEG con gain map si mostra l'originale (che porta la gain map) invece
+     * dell'anteprima del PC: LightCraft sviluppa questi JPEG come foto normali e la gain map andrebbe persa.
+     */
     suspend fun load(context: Context, cfg: NasConfig, index: LibIndex, photo: LibPhoto, maxSide: Int,
-                     dev: Developed? = null): Bitmap? {
+                     dev: Developed? = null, preferHdr: Boolean = false): Bitmap? {
+        if (preferHdr && dev != null && maxSide > THUMB && android.os.Build.VERSION.SDK_INT >= 34 &&
+            photo.name.substringAfterLast('.', "").lowercase() in setOf("jpg", "jpeg")) {
+            val k = "${index.library}:${photo.id}:${photo.name}"
+            val hdr = gainmapKnown[k] ?: runCatching {
+                val (share, path) = index.locate(photo) ?: return@runCatching null
+                Remote.use(cfg, share) { s -> Remote.open(s, path).use { r -> hasGainmapMarker(r.read(0, minOf(r.size, 128L * 1024).toInt())) } }
+            }.getOrNull()?.also { gainmapKnown[k] = it }
+            if (hdr == true) load(context, cfg, index, photo, maxSide, null)?.let { return it }
+        }
         val key = "${index.library}:${photo.id}:$maxSide:${dev?.sig ?: ""}"
         memory.get(key)?.let { return it }
         if (maxSide <= THUMB) cachedThumb(context, index.library, photo, dev)?.let { return it }
