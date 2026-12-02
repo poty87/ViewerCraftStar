@@ -77,7 +77,7 @@ L'indice resta sul telefono: la libreria si sfoglia (e si modifica: le modifiche
 
 | Pulsante | Azioni |
 |---|---|
-| **Modifica** | Bandierina, stelle, etichetta per tutte le selezionate; *Titolo e parole chiave…* per i testi. |
+| **Modifica** | Bandierina, stelle, etichetta per tutte le selezionate; **Testi** (accanto alle bandierine) per titolo, didascalia e parole chiave. È lo stesso pannello della foto singola: per togliere un valore si tocca di nuovo quello acceso. |
 | **Sviluppo** | *Incolla lo sviluppo di …* (copiato prima), *Copia sviluppo…* da una foto, *Crea copia virtuale…*, *Togli le modifiche del telefono* (quelle non ancora applicate). |
 | **Pila** | *Crea una pila* (la prima selezionata è la copertina), *Unisci le pile*, *Rendi copertina*, *Togli dalla pila*. |
 | **Cestino** | Sposta nel cestino di LightCraft (i file restano sul NAS). |

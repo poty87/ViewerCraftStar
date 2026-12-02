@@ -239,6 +239,15 @@ fun EditControls(lib: LibraryViewModel, ids: Collection<Int>, current: LibPhoto?
     }
 }
 
+/** Pulsante «Testi» accanto alle bandierine (titolo, didascalia, parole chiave), uguale per foto singola e selezione. */
+@Composable
+fun TextsPill(onClick: () -> Unit) {
+    PillButton(onClick = onClick, pad = 10.dp) {
+        Icon(Icons.Filled.Edit, null, modifier = Modifier.size(15.dp))
+        Text(" " + L.t("Testi", "Texts"), fontSize = 13.sp)
+    }
+}
+
 /**
  * Titolo, didascalia e parole chiave per più foto: si vedono i valori comuni; titolo e didascalia si cambiano per tutte
  * solo se li tocchi; le parole chiave aggiunte o tolte valgono per tutte, le altre di ogni foto restano.
@@ -561,9 +570,9 @@ fun LibrarySelectionBar(lib: LibraryViewModel, modifier: Modifier = Modifier) {
     if (trashing) TrashDialog(lib.selected.size, onDismiss = { trashing = false }) { trashing = false; lib.trash(lib.selected) }
     if (editing) BlurDialog({ editing = false }) {
         DialogTitle(L.t("Modifica ${lib.selected.size} foto", "Edit ${lib.selected.size} photos"))
-        EditControls(lib, lib.selected, null)
-        DialogButtons(L.t("Titolo e parole chiave…", "Title and keywords…") to { editing = false; groupTexts = true },
-            main = L.t("Fine", "Done") to { editing = false })
+        // come nella foto singola: niente «Nessuna» (si toglie toccando di nuovo il valore acceso), testi accanto alle bandierine
+        EditControls(lib, lib.selected, null, showNone = false, flagExtra = { TextsPill { groupTexts = true } })
+        DialogButtons(main = L.t("Fine", "Done") to { editing = false })
     }
     Column(modifier.fillMaxWidth().background(BarBg).navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1127,12 +1136,7 @@ fun LibraryViewer(lib: LibraryViewModel, list: List<LibPhoto>, start: Int, onBac
                                 color = syncColor(e), fontSize = 12.sp)
                         }
                     },
-                    flagExtra = {
-                        PillButton(onClick = { texts = true }, pad = 10.dp) {
-                            Icon(Icons.Filled.Edit, null, modifier = Modifier.size(15.dp))
-                            Text(" " + L.t("Testi", "Texts"), fontSize = 13.sp)
-                        }
-                    })
+                    flagExtra = { TextsPill { texts = true } })
             }
             }
         }

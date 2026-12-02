@@ -75,7 +75,7 @@ The index stays on the phone: you can browse the library (and edit it: the chang
 
 | Button | Actions |
 |---|---|
-| **Edit** | Flag, stars, label for all selected photos; *Title and keywords…* for the texts. |
+| **Edit** | Flag, stars, label for all selected photos; **Texts** (next to the flags) for title, caption and keywords. Same panel as a single photo: tap a lit value again to clear it. |
 | **Develop** | *Paste develop settings from …* (copied earlier), *Copy develop settings…* from a photo, *Create virtual copy…*, *Remove the phone's changes* (those not applied yet). |
 | **Stack** | *Create a stack* (the first selected is the cover), *Merge stacks*, *Make cover*, *Remove from stack*. |
 | **Trash** | Moves to LightCraft's trash (the files stay on the NAS). |
