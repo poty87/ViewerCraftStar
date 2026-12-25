@@ -28,6 +28,11 @@ data class NasConfig(
 class Settings(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
+    /** Le proporzioni di ritaglio salvate («larghezza:altezza»), in più di quelle di LightCraft. */
+    var cropAspects: List<String>
+        get() = prefs.getString("crop_aspects", "")!!.split(' ').filter { it.isNotEmpty() }
+        set(v) = prefs.edit().putString("crop_aspects", v.joinToString(" ")).apply()
+
     /** La cartella sincronizzata con il NAS da Synology Drive. */
     var phoneFolder: String
         get() = prefs.getString("phone_folder", DEFAULT_SYNC)!!

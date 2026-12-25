@@ -66,7 +66,7 @@ L'indice resta sul telefono: la libreria si sfoglia (e si modifica: le modifiche
   PresetCraftAppLicator; la prima volta l'app scarica dal NAS il modello (circa 830 MB, meglio in Wi-Fi), poi cerca anche
   senza NAS. Un nome di persona nella frase (*Marta al mare*) mostra solo le foto di quella persona.
 - **Filtri:** un pannello con tutto insieme — *Parole chiave, persone, titolo o nome del file*, *Stelle*, *Data di scatto*,
-  *Etichetta*, *Fotocamera*, *Bandierina*, *Tipo di file* (RAW, JPEG, TIFF/PSD) — applicato con *Applica*. I filtri attivi
+  *Etichetta*, *Fotocamera*, *Bandierina*, *Tipo di file* (RAW, JPEG, TIFF/PSD), *Originali e copie virtuali* — applicato con *Applica*. I filtri attivi
   compaiono come etichette sotto la ricerca, ognuna con la ✕; *Azzera* li toglie tutti.
 
 ---
@@ -112,21 +112,24 @@ L'editor sviluppa la foto sul telefono con lo stesso motore di LightCraft, parte
 PC (si scarica la prima volta e resta sul telefono). Le modifiche tornano a LightCraft identiche.
 
 - **In alto:** *Chiudi* (chiede se scartare le modifiche), *Prima* (tieni premuto per confrontare con l'originale),
-  **☰** (*Copia sviluppo…*, *Incolla* quando hai copiato uno sviluppo, *Crea copia virtuale…*, *Ripristina com'era*,
+  **☰** (*Correzione automatica*, *Aggiorna alla resa attuale*, *Copia sviluppo…*, *Incolla* quando hai copiato uno sviluppo, *Crea copia virtuale…*, *Ripristina com'era*,
   *Ripristina come scattata*),
   **Fatto** (salva e invia a LightCraft).
 - **Schede in basso:**
-  - **Luce** — *Base* (esposizione, contrasto, alte luci, ombre, bianchi, neri) e *Curva*;
+  - **Luce** — *Correzione automatica* (l'*Auto Fix* di LightCraft: sistema luce e dominante di colore in un tocco, poi
+    ritocchi con i cursori), *Base* (esposizione, contrasto, alte luci, ombre, bianchi, neri) e *Curva*;
   - **Colore** — *Bianco* (*Come scattata*, temperatura, tinta), *Colore* (vividezza, saturazione), *Tinte* (HSL),
     *Grading*;
   - **Effetti** — texture, chiarezza, foschia, vignettatura, grana;
   - **Dettaglio** — nitidezza, riduzione del rumore, correzioni dell'obiettivo;
   - **Maschere** — vedi sotto;
-  - **Ritaglio** — proporzioni, raddrizzamento, rotazione;
+  - **Ritaglio** — proporzioni (con *Nuova proporzione…* salvi le tue, la ✕ le toglie), raddrizzamento, rotazione;
   - **Profili** — il profilo della foto, con l'anteprima di ognuno, e la sua *Intensità*. Ci sono anche i profili DCP
     della fotocamera: per quelli l'app scarica la foto originale e una scritta sopra la foto dice cosa sta facendo;
     l'anteprima è approssimata, il risultato in LightCraft è esatto;
   - **Preset** — i preset della libreria LightCraft, con l'anteprima.
+- *Aggiorna alla resa attuale* compare per le foto sviluppate con una versione di LightCraft precedente: restano
+  com'erano finché non lo scegli, poi usano i calcoli più recenti (l'aspetto può cambiare un po').
 
   Le schede in basso scorrono di lato: *Profili* e *Preset* sono in fondo a destra.
 

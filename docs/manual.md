@@ -64,7 +64,7 @@ The index stays on the phone: you can browse the library (and edit it: the chang
   engine; the first time, the app downloads the model from the NAS (about 830 MB, better on Wi-Fi), after that it
   searches even without the NAS. A person's name in the sentence (*Martha at the beach*) shows only that person's photos.
 - **Filters:** one panel with everything — keywords, people, title or file name, *Stars*, *Capture date*, *Label*,
-  *Camera*, *Flag*, *File type* (RAW, JPEG, TIFF/PSD) — applied with *Apply*. Active filters appear as chips under the
+  *Camera*, *Flag*, *File type* (RAW, JPEG, TIFF/PSD), *Originals and virtual copies* — applied with *Apply*. Active filters appear as chips under the
   search, each with its ✕; *Clear all* removes them all.
 
 ---
@@ -109,20 +109,23 @@ The editor develops the photo on the phone with the same engine as LightCraft, s
 by the PC (downloaded the first time and kept on the phone). The changes go back to LightCraft unchanged.
 
 - **At the top:** *Close* (asks whether to discard the changes), *Before* (hold to compare with the original), **☰**
-  (*Copy develop settings…*, *Paste* once you have copied some, *Create virtual copy…*, *Reset to how it was*,
+  (*Auto Fix*, *Update to current process*, *Copy develop settings…*, *Paste* once you have copied some, *Create virtual copy…*, *Reset to how it was*,
   *Reset to as shot*),
   **Done** (saves and sends to LightCraft).
 - **Bottom tabs:**
-  - **Light** — *Basic* (exposure, contrast, highlights, shadows, whites, blacks) and *Curve*;
+  - **Light** — *Auto Fix* (LightCraft's own: fixes light and colour cast in one tap, then you refine with the
+    sliders), *Basic* (exposure, contrast, highlights, shadows, whites, blacks) and *Curve*;
   - **Color** — *White balance* (*As shot*, temperature, tint), colour (vibrance, saturation), *HSL*, *Grading*;
   - **Effects** — texture, clarity, dehaze, vignette, grain;
   - **Detail** — sharpening, noise reduction, lens corrections;
   - **Masks** — see below;
-  - **Crop** — aspect ratio, straighten, rotate;
+  - **Crop** — aspect ratio (*New ratio…* saves your own, the ✕ removes them), straighten, rotate;
   - **Profiles** — the photo's profile, each with a preview, and its *Amount*. Camera DCP profiles are there too: for
     those the app downloads the original photo and a note over the photo says what it is doing; the preview is
     approximate, the result in LightCraft is exact;
   - **Presets** — the LightCraft library's presets, with a preview.
+- *Update to current process* appears for photos developed with an earlier LightCraft: they keep their look until you
+  choose it, then they use the latest rendering (the look may change slightly).
 
   The bottom tabs scroll sideways: *Profiles* and *Presets* are at the far right.
 

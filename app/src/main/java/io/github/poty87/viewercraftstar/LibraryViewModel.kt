@@ -56,6 +56,8 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     var dateTo by mutableStateOf<LocalDate?>(null)
     /** Tipo di file: "" tutti, "raw", "jpeg", "tiff". */
     var fileType by mutableStateOf("")
+    /** "" tutte, "originals" senza le copie virtuali, "copies" solo le copie virtuali (come in LightCraft 0.23). */
+    var copies by mutableStateOf("")
 
     // ---- ricerca per soggetti (IA): catalogo preparato dal PC di casa, modello "testo" sul telefono
     /** Il manifest del catalogo IA della libreria (null = la libreria non è stata analizzata dal PC). */
@@ -469,7 +471,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
             var made = 0
             for (id in ids) {
                 val dev = edits[id]?.develop ?: continue
-                val smart = entries[id]?.smart ?: continue
+                val smart = entries[id]?.takeIf { it.smart != null } ?: continue
                 runCatching {
                     val json = org.json.JSONObject(dev.settings)
                     val pid = json.optJSONObject("profile")?.optString("id").orEmpty()
@@ -770,16 +772,16 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     /** Quanti filtri sono attivi (la ricerca per soggetto non conta: ha il suo campo). */
     val filterCount: Int
         get() = listOf(stars != StarFilter.ANY, flag.isNotEmpty(), text.isNotBlank(), camera.isNotEmpty(),
-            dateFrom != null || dateTo != null, fileType.isNotEmpty()).count { it } + labels.size
+            dateFrom != null || dateTo != null, fileType.isNotEmpty(), copies.isNotEmpty()).count { it } + labels.size
 
     /** Quanti filtri sono attivi tra quelli che stanno solo nel pannello "Tutti i filtri". */
     val advancedCount: Int
         get() = listOf(dateFrom != null || dateTo != null, labels.isNotEmpty(), camera.isNotEmpty(), flag.isNotEmpty(),
-            fileType.isNotEmpty()).count { it }
+            fileType.isNotEmpty(), copies.isNotEmpty()).count { it }
 
     fun clearFilters() {
         stars = StarFilter.ANY; flag = ""; labels = emptySet(); text = ""; camera = ""; dateFrom = null; dateTo = null
-        fileType = ""
+        fileType = ""; copies = ""
     }
 
     /** Il campo "Cerca" sempre visibile: per soggetto (IA) se la libreria ha il catalogo, altrimenti nel testo. */
@@ -1039,6 +1041,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         if (labels.isNotEmpty() && p.label.lowercase() !in labels) return false
         if (camera.isNotEmpty() && p.camera != camera) return false
         if (fileType.isNotEmpty() && fileTypeOf(p.name) != fileType) return false
+        if (copies.isNotEmpty() && (p.copyOf != null) != (copies == "copies")) return false
         if (dateFrom != null || dateTo != null) {
             val d = runCatching { LocalDate.parse(p.captured.take(10)) }.getOrNull() ?: return false
             if (dateFrom != null && d < dateFrom) return false
@@ -1056,7 +1059,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun cells(): List<Cell> {
         val idx = index ?: return emptyList()
-        val key = listOf(idx, stars, flag, labels, text, aiText, camera, dateFrom, dateTo, fileType, expanded, edits, aiActive,
+        val key = listOf(idx, stars, flag, labels, text, aiText, camera, dateFrom, dateTo, fileType, copies, expanded, edits, aiActive,
             aiScores, aiScoresFor, aiShowMore)
         memo?.let { (k, v) -> if (k == key) return v }
         val stackOf = stackMap(idx)

@@ -34,6 +34,13 @@ object DevelopEngine {
     @JvmStatic external fun setLens(handle: Long, lens: String): Boolean
     /** Il colore (OkLab) che una maschera per colore campiona nel punto (x, y) della foto sviluppata (`outW` x `outH`). */
     @JvmStatic external fun colorSample(handle: Long, settings: String, outW: Int, outH: Int, x: Double, y: Double): DoubleArray?
+    /** I colori (OkLab, L a b di seguito) del rettangolo (x1, y1)–(x2, y2) della foto sviluppata, al massimo `max`, senza quelli già in `near`. */
+    @JvmStatic external fun colorArea(handle: Long, settings: String, outW: Int, outH: Int, x1: Double, y1: Double, x2: Double, y2: Double,
+                                      near: DoubleArray, refine: Double, max: Int): DoubleArray?
+    /** Auto Fix di LightCraft (luce e dominante di colore): i campi da unire alle impostazioni. */
+    @JvmStatic external fun autoFix(handle: Long, settings: String): String?
+    /** La resa (`process`) più recente del motore. */
+    @JvmStatic external fun latestProcess(): Int
     /** Da dove viene la correzione dell'obiettivo della foto aperta: "file", "database" o "". */
     @JvmStatic external fun lensSource(handle: Long): String?
     /** Sviluppa: [larghezza, altezza, pixel ARGB…], null se le impostazioni non si leggono. */
@@ -85,7 +92,8 @@ object DevelopEngine {
 object DevelopStore {
     const val FILE = "develop.json.gz"
 
-    class Entry(val sig: String, val settings: JSONObject, val smart: String?)
+    /** `smartOld`: il nome che la smart preview aveva prima di LightCraft 0.24 (c'è quella finché il PC non la rifà). */
+    class Entry(val sig: String, val settings: JSONObject, val smart: String?, val smartOld: String? = null)
 
     /**
      * Le copie virtuali fatte sul telefono e non ancora create dal PC: id provvisorio (negativo) → (foto da cui nasce,
@@ -96,7 +104,7 @@ object DevelopStore {
     private fun virtualEntry(context: Context, lib: String, id: Int): Entry? {
         val (parent, token) = virtual[id] ?: return null
         val e = entry(context, lib, parent) ?: return null
-        return Entry("copy:$token", first(context, lib, parent) ?: e.settings, e.smart)
+        return Entry("copy:$token", first(context, lib, parent) ?: e.settings, e.smart, e.smartOld)
     }
 
     /**
@@ -228,6 +236,7 @@ object DevelopStore {
         var diff: JSONObject? = null
         var drop: JSONArray? = null
         var smart: String? = null
+        var smartOld: String? = null
         val key = id.toString()
         reader(file(context, lib)).use { r ->
             r.beginObject()
@@ -251,6 +260,11 @@ object DevelopStore {
                         while (r.hasNext()) if (r.nextName() == key) smart = r.nextString() else r.skipValue()
                         r.endObject()
                     }
+                    "smartOld" -> {
+                        r.beginObject()
+                        while (r.hasNext()) if (r.nextName() == key) smartOld = r.nextString() else r.skipValue()
+                        r.endObject()
+                    }
                     else -> r.skipValue()
                 }
             }
@@ -260,7 +274,7 @@ object DevelopStore {
         val settings = JSONObject(b.toString())
         diff?.let { d -> d.keys().forEach { k -> setPath(settings, k, d.get(k)) } }
         drop?.let { a -> for (i in 0 until a.length()) removePath(settings, a.getString(i)) }
-        Entry(s, settings, smart)
+        Entry(s, settings, smart, smartOld)
     }.getOrNull()
 
     /** Come [entry], per molte foto in un passaggio solo (incolla lo sviluppo su una selezione). */
@@ -272,6 +286,7 @@ object DevelopStore {
         var base: JSONObject? = null
         val raw = HashMap<Int, JSONArray>()
         val smart = HashMap<Int, String>()
+        val smartOld = HashMap<Int, String>()
         val keys = ids.map { it.toString() }.toSet()
         reader(file(context, lib)).use { r ->
             r.beginObject()
@@ -294,6 +309,14 @@ object DevelopStore {
                         }
                         r.endObject()
                     }
+                    "smartOld" -> {
+                        r.beginObject()
+                        while (r.hasNext()) {
+                            val k = r.nextName()
+                            if (k in keys) smartOld[k.toInt()] = r.nextString() else r.skipValue()
+                        }
+                        r.endObject()
+                    }
                     else -> r.skipValue()
                 }
             }
@@ -303,7 +326,7 @@ object DevelopStore {
             val settings = JSONObject(b.toString())
             a.getJSONObject(1).let { d -> d.keys().forEach { k -> setPath(settings, k, d.get(k)) } }
             a.optJSONArray(2)?.let { drop -> for (i in 0 until drop.length()) removePath(settings, drop.getString(i)) }
-            Entry(a.getString(0), settings, smart[id])
+            Entry(a.getString(0), settings, smart[id], smartOld[id])
         }
     }.getOrDefault(emptyMap())
 
@@ -361,6 +384,15 @@ object SmartCache {
     const val LIMIT_BYTES = 1L shl 30 // ~1 GB, circa 500 foto
 
     private fun dir(context: Context) = File(context.cacheDir, "smart")
+
+    /** La smart preview della foto: quella col nome di LightCraft 0.24 o, se il PC non l'ha ancora rifatta, quella di prima. */
+    suspend fun get(context: Context, cfg: NasConfig, share: String, libDir: String, e: DevelopStore.Entry): ByteArray {
+        val name = e.smart ?: error("smart preview non pubblicata")
+        val old = e.smartOld ?: return get(context, cfg, share, libDir, name)
+        return try { get(context, cfg, share, libDir, name) }
+        catch (c: kotlinx.coroutines.CancellationException) { throw c }
+        catch (x: Exception) { get(context, cfg, share, libDir, old) }
+    }
 
     /** La smart preview `name` (dal NAS se non è già sul telefono). */
     suspend fun get(context: Context, cfg: NasConfig, share: String, libDir: String, name: String): ByteArray {

@@ -10,7 +10,11 @@ use jni::objects::{JByteArray, JClass, JString};
 use jni::sys::{jboolean, jint, jintArray, jlong, jstring};
 
 /// La versione di LightCraft con cui è compilato il motore (deve coincidere con quella del PC).
-pub const LIGHTCRAFT_VERSION: &str = "0.21.1";
+pub const LIGHTCRAFT_VERSION: &str = "0.24.0";
+
+/// I profili LUT registrati: da LightCraft 0.24 ogni sviluppo riceve i suoi con i dati della foto (`SourceInfo::profiles`).
+static PROFILES: std::sync::LazyLock<std::sync::Mutex<lightcraft_pipeline::imported::ImportedProfiles>> =
+    std::sync::LazyLock::new(Default::default);
 
 /// Una foto aperta: i pixel della smart preview, i dati del decoder e la cache delle fasi (un cursore che si muove
 /// ricalcola solo le fasi che cambiano).
@@ -34,7 +38,8 @@ pub extern "system" fn Java_io_github_poty87_viewercraftstar_DevelopEngine_regis
     let (id, cube): (String, String) = (id.into(), cube.into());
     match lightcraft_pipeline::lut::Lut3d::parse_cube(&cube) {
         Ok(l) => {
-            lightcraft_pipeline::lut::register(&id, l);
+            let reg = lightcraft_pipeline::imported::Registration { lut: Some(l), ..Default::default() };
+            PROFILES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).set(&id, reg);
             1
         }
         Err(_) => 0,
@@ -75,13 +80,87 @@ pub extern "system" fn Java_io_github_poty87_viewercraftstar_DevelopEngine_openR
         }
     };
     let edge = max_edge.max(16) as usize;
-    match lightcraft_engine::files::load_vec(b, edge, lightcraft_engine::media::RawDecode { dcp: profile.as_ref().map(|p| p.profile.as_ref()), outliers: false }) {
+    match lightcraft_engine::files::load_vec(b, edge, lightcraft_engine::media::RawDecode { dcp: profile.as_ref().map(|p| p.profile.as_ref()), outliers: false, infrared: false, lens: None }) {
         Ok((img, info)) => {
             let p = Photo { src: Arc::new(img), info, cache: Default::default() };
             Box::into_raw(Box::new(p)) as jlong
         }
         Err(_) => 0,
     }
+}
+
+impl Photo {
+    /// I dati della foto con il profilo importato che le impostazioni usano.
+    fn info_for(&self, s: &lightcraft_develop::DevelopSettings) -> lightcraft_pipeline::SourceInfo {
+        let mut info = self.info.clone();
+        info.profiles = PROFILES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+        if info.profiles.get(&s.profile.id).is_none() {
+            info.profiles = Default::default();
+        }
+        info
+    }
+
+    /// Correzione automatica di LightCraft (Photo > Auto Fix): luce e dominante di colore. Torna solo i campi che
+    /// tocca, da unire alle impostazioni. Si misura su una copia piccola della foto, come fa LightCraft.
+    fn auto_fix(&self, s: &lightcraft_develop::DevelopSettings) -> serde_json::Value {
+        let edge = lightcraft_engine::media::SourceLevel::Thumb.max_edge();
+        let small = shrink(&self.src, edge);
+        let d = lightcraft_pipeline::auto::auto_fix(&small, &self.info_for(s), s);
+        serde_json::json!({
+            "wb": d.wb,
+            "light": {"exposure": d.light.exposure, "contrast": d.light.contrast, "highlights": d.light.highlights,
+                      "shadows": d.light.shadows, "whites": d.light.whites, "blacks": d.light.blacks},
+            "color": {"vibrance": d.color.vibrance, "saturation": d.color.saturation},
+        })
+    }
+}
+
+/// La foto rimpicciolita (media dei pixel) finché sta in `edge`.
+fn shrink(img: &lightcraft_raster::Rgb32f, edge: usize) -> lightcraft_raster::Rgb32f {
+    let long = img.width.max(img.height);
+    if long <= edge || edge == 0 {
+        return img.clone();
+    }
+    let k = long as f64 / edge as f64;
+    let (w, h) = (((img.width as f64 / k).round() as usize).max(1), ((img.height as f64 / k).round() as usize).max(1));
+    let span = |i: usize, n: usize, full: usize| {
+        let a = i * full / n;
+        (a, ((i + 1) * full / n).max(a + 1).min(full))
+    };
+    lightcraft_raster::Rgb32f::from_fn(w, h, |x, y| {
+        let ((x0, x1), (y0, y1)) = (span(x, w, img.width), span(y, h, img.height));
+        let mut sum = [0f64; 3];
+        for yy in y0..y1 {
+            for c in &img.data[yy * img.width + x0..yy * img.width + x1] {
+                for i in 0..3 {
+                    sum[i] += f64::from(c[i]);
+                }
+            }
+        }
+        let n = ((x1 - x0) * (y1 - y0)) as f64;
+        sum.map(|v| (v / n) as f32)
+    })
+}
+
+/// Auto Fix: i campi da unire alle impostazioni (JSON), null se le impostazioni non si leggono.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_poty87_viewercraftstar_DevelopEngine_autoFix<'a>(
+    mut env: JNIEnv<'a>, _c: JClass<'a>, handle: jlong, settings: JString<'a>,
+) -> jstring {
+    if handle == 0 {
+        return std::ptr::null_mut();
+    }
+    let photo = unsafe { &*(handle as *const Photo) };
+    let Ok(json) = env.get_string(&settings) else { return std::ptr::null_mut() };
+    let json: String = json.into();
+    let Ok(s) = serde_json::from_str::<lightcraft_develop::DevelopSettings>(&json) else { return std::ptr::null_mut() };
+    env.new_string(photo.auto_fix(&s).to_string()).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
+/// Il numero della resa più recente del motore (`process`): le foto già ritoccate restano su quella con cui sono nate.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_poty87_viewercraftstar_DevelopEngine_latestProcess<'a>(_env: JNIEnv<'a>, _c: JClass<'a>) -> jint {
+    lightcraft_develop::ProcessVersion::LATEST.0 as jint
 }
 
 /// Sviluppa la foto aperta con le impostazioni (JSON di LightCraft) dentro un quadrato di lato `max_edge`;
@@ -122,7 +201,7 @@ fn render_with<'a>(env: &mut JNIEnv<'a>, handle: jlong, settings: &JString<'a>, 
             opacity: 50,
         };
     }
-    let r = lightcraft_engine::media::develop(&photo.src, &photo.info, &s, &req, Some(&photo.cache), false);
+    let r = lightcraft_engine::media::develop(&photo.src, &photo.info_for(&s), &s, &req, Some(&photo.cache), false);
     let img = r.image;
     let mut out: Vec<i32> = Vec::with_capacity(2 + img.data.len());
     out.push(img.width as i32);
@@ -243,9 +322,48 @@ pub extern "system" fn Java_io_github_poty87_viewercraftstar_DevelopEngine_color
     let frame = lightcraft_pipeline::geometry::Frame::with_lens(photo.src.width, photo.src.height, &s, true, photo.info.lens.as_ref());
     let p = frame.out_to_norm(w, h).apply(lightcraft_geom::Point::new(x, y));
     let req = lightcraft_pipeline::RenderRequest::fit(w.max(h), w.max(h));
-    let Some(lab) = lightcraft_pipeline::color_range_sample(&photo.src, &photo.info, &s, &req, p) else { return std::ptr::null_mut() };
+    let Some(lab) = lightcraft_pipeline::color_range_sample(&photo.src, &photo.info_for(&s), &s, &req, p) else { return std::ptr::null_mut() };
     let Ok(arr) = env.new_double_array(3) else { return std::ptr::null_mut() };
     if env.set_double_array_region(&arr, 0, &lab).is_err() {
+        return std::ptr::null_mut();
+    }
+    arr.into_raw()
+}
+
+/// I colori di un rettangolo della foto sviluppata (angoli in pixel), come trascinando il contagocce di LightCraft 0.24:
+/// al massimo `max`, senza quelli già coperti da `near` (L, a, b uno dopo l'altro) con quella precisione (`refine`).
+/// Torna [L, a, b, L, a, b…] (vuoto = niente di nuovo) o null fuori dalla foto.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_poty87_viewercraftstar_DevelopEngine_colorArea<'a>(
+    mut env: JNIEnv<'a>, _c: JClass<'a>, handle: jlong, settings: JString<'a>, out_w: jint, out_h: jint,
+    x1: f64, y1: f64, x2: f64, y2: f64, near: jni::objects::JDoubleArray<'a>, refine: f64, max: jint,
+) -> jni::sys::jdoubleArray {
+    if handle == 0 {
+        return std::ptr::null_mut();
+    }
+    let photo = unsafe { &*(handle as *const Photo) };
+    let Ok(json) = env.get_string(&settings) else { return std::ptr::null_mut() };
+    let json: String = json.into();
+    let Ok(s) = serde_json::from_str::<lightcraft_develop::DevelopSettings>(&json) else { return std::ptr::null_mut() };
+    let Ok(n) = env.get_array_length(&near) else { return std::ptr::null_mut() };
+    let mut v = vec![0f64; n as usize];
+    if env.get_double_array_region(&near, 0, &mut v).is_err() {
+        return std::ptr::null_mut();
+    }
+    let have: Vec<[f64; 3]> = v.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+    let (w, h) = (out_w.max(1) as usize, out_h.max(1) as usize);
+    let frame = lightcraft_pipeline::geometry::Frame::with_lens(photo.src.width, photo.src.height, &s, true, photo.info.lens.as_ref());
+    let to = frame.out_to_norm(w, h);
+    let corners = [to.apply(lightcraft_geom::Point::new(x1, y1)), to.apply(lightcraft_geom::Point::new(x2, y2))];
+    let req = lightcraft_pipeline::RenderRequest::fit(384, 384);
+    let covered = lightcraft_pipeline::Covered { colors: &have, refine };
+    let Some(area) = lightcraft_pipeline::color_range_sample_area(&photo.src, &photo.info_for(&s), &s, &req, corners, covered, max.max(1) as usize)
+    else {
+        return std::ptr::null_mut();
+    };
+    let flat: Vec<f64> = area.colors.iter().flatten().copied().collect();
+    let Ok(arr) = env.new_double_array(flat.len() as i32) else { return std::ptr::null_mut() };
+    if env.set_double_array_region(&arr, 0, &flat).is_err() {
         return std::ptr::null_mut();
     }
     arr.into_raw()
@@ -328,4 +446,21 @@ pub extern "system" fn Java_io_github_poty87_viewercraftstar_DevelopEngine_cropD
     let p = |x: f64, y: f64| lightcraft_geom::Point::new(x, y);
     let out = lightcraft_geom::drag_crop(g, hd, p(gx, gy), p(px, py), w, h, (aspect > 0.0).then_some(aspect));
     geometry_out(&env, &out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Confronto con LightCraft del PC: VCS_LCSP (file .lcsp), VCS_SETTINGS (impostazioni), stampa Auto Fix.
+    #[test]
+    fn auto_fix_like_the_pc() {
+        let (Ok(f), Ok(j)) = (std::env::var("VCS_LCSP"), std::env::var("VCS_SETTINGS")) else { return };
+        for (f, j) in f.split(';').zip(j.split(';')) {
+            let (img, _t, info) = lightcraft_engine::smart::decode(&std::fs::read(f).unwrap()).unwrap();
+            let p = Photo { src: Arc::new(img), info: info.unwrap_or_default(), cache: Default::default() };
+            let s = serde_json::from_str(&std::fs::read_to_string(j).unwrap()).unwrap();
+            println!("AUTOFIX {}", p.auto_fix(&s));
+        }
+    }
 }

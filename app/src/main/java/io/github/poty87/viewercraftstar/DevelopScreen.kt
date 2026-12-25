@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -184,6 +185,16 @@ private val GRADING_RANGES = listOf("shadows" to ("Ombre" to "Shadows"), "midton
     "highlights" to ("Alte luci" to "Highlights"), "global" to ("Globale" to "Global"))
 private val STRAIGHTEN = DevControl("crop.geometry.angle", "Raddrizza", "Straighten", -45f, 45f, 0.1f, 1, 0f)
 
+/** Quale dei due è più indietro, da aggiornare: l'app del telefono o LightCraft sul PC. */
+private fun behind(phone: String, pc: String): String {
+    fun n(v: String) = v.split('.').map { it.takeWhile(Char::isDigit).toIntOrNull() ?: 0 } + listOf(0, 0, 0)
+    val order = n(phone).zip(n(pc)).firstOrNull { it.first != it.second } ?: return "ViewerCraftStar"
+    return if (order.first < order.second) "ViewerCraftStar" else "LightCraft"
+}
+
+/** Quanti colori può avere una maschera per colore (MAX_COLOR_RANGE_SAMPLES di LightCraft 0.24). */
+private const val MAX_COLORS = 64
+
 /** I rapporti del ritaglio (come in LightCraft): nome e larghezza:altezza. */
 private val ASPECTS = listOf("1:1" to (1 to 1), "4:5" to (4 to 5), "5:4" to (5 to 4), "2:3" to (2 to 3), "3:2" to (3 to 2),
     "16:9" to (16 to 9), "9:16" to (9 to 16))
@@ -251,6 +262,9 @@ fun DevelopEditor(lib: LibraryViewModel, photo: LibPhoto, ui: DevelopUi, positio
     var presetGroup by remember { mutableStateOf("") }
     val presetThumbs = remember { androidx.compose.runtime.mutableStateMapOf<String, Bitmap>() }
     var copying by remember { mutableStateOf(false) } // la finestra «Copia sviluppo»
+    var autoBusy by remember { mutableStateOf(false) } // Auto Fix al lavoro
+    var newAspect by remember { mutableStateOf(false) } // la finestra «Nuova proporzione»
+    var aspects by remember { mutableStateOf(lib.settings.cropAspects) }
     var naming by remember { mutableStateOf(false) } // la finestra «Crea copia virtuale»
     var profiles by remember { mutableStateOf<List<DevelopProfiles.Profile>>(emptyList()) }
     var saving by remember { mutableStateOf(false) }
@@ -297,12 +311,12 @@ fun DevelopEditor(lib: LibraryViewModel, photo: LibPhoto, ui: DevelopUi, positio
         if (!DevelopEngine.available) { error = L.t("Motore di sviluppo non disponibile su questo telefono.", "Develop engine not available on this phone."); return@LaunchedEffect }
         val cfg = lib.settings.nas
         val entry = withContext(Dispatchers.IO) { DevelopStore.entry(context, idx.library, photo.id) }
-        if (entry == null || entry.smart == null) {
+        if (entry?.smart == null) {
             error = L.t("Impostazioni di sviluppo non ancora pubblicate dal PC (serve PresetCraftAppLicator 1.29.1).",
                 "Develop settings not published by the PC yet (PresetCraftAppLicator 1.29.1 needed).")
             return@LaunchedEffect
         }
-        val bytes = runCatching { withContext(Dispatchers.IO) { SmartCache.get(context, cfg, lib.libShare, libDir, entry.smart) } }.getOrNull()
+        val bytes = runCatching { withContext(Dispatchers.IO) { SmartCache.get(context, cfg, lib.libShare, libDir, entry) } }.getOrNull()
         if (bytes == null) {
             error = L.t("Smart preview non raggiungibile: il NAS non risponde o il PC non l'ha ancora preparata.",
                 "Smart preview not reachable: the NAS doesn't answer or the PC hasn't prepared it yet.")
@@ -321,8 +335,8 @@ fun DevelopEditor(lib: LibraryViewModel, photo: LibPhoto, ui: DevelopUi, positio
                 }.getOrNull()?.let { JSONObject(it).optString("version") }
             }?.let { pc ->
                 val mine = DevelopEngine.version()
-                if (pc.isNotEmpty() && pc != mine) note = L.t("Motore del telefono $mine, LightCraft sul PC $pc: il risultato potrebbe differire di poco. Aggiorna ViewerCraftStar.",
-                    "Phone engine $mine, LightCraft on the PC $pc: the result may differ slightly. Update ViewerCraftStar.")
+                if (pc.isNotEmpty() && pc != mine) note = L.t("Motore del telefono $mine, LightCraft sul PC $pc: il risultato potrebbe differire di poco. Aggiorna ${behind(mine, pc)}.",
+                    "Phone engine $mine, LightCraft on the PC $pc: the result may differ slightly. Update ${behind(mine, pc)}.")
             }
         }
         val h = withContext(engine) { DevelopEngine.open(bytes).also { DevelopStore.applyLens(context, idx.library, photo.id, it) } }
@@ -344,7 +358,7 @@ fun DevelopEditor(lib: LibraryViewModel, photo: LibPhoto, ui: DevelopUi, positio
         // le foto accanto: smart preview scaricate in anticipo, così scorrendo non si aspetta il NAS
         withContext(Dispatchers.IO) {
             for (n in neighbors) runCatching {
-                DevelopStore.entry(context, idx.library, n.id)?.smart?.let { SmartCache.get(context, cfg, lib.libShare, libDir, it) }
+                DevelopStore.entry(context, idx.library, n.id)?.takeIf { it.smart != null }?.let { SmartCache.get(context, cfg, lib.libShare, libDir, it) }
             }
         }
     }
@@ -485,6 +499,25 @@ fun DevelopEditor(lib: LibraryViewModel, photo: LibPhoto, ui: DevelopUi, positio
         else if (section == CROP) Triple(frameJson(s), true, s.toString()) else Triple(s.toString(), false, frameJson(s))
     }
 
+    /** Correzione automatica (Auto Fix di LightCraft): luce e dominante di colore; i cursori si spostano sui valori trovati. */
+    fun autoFix() {
+        val s = settings ?: return
+        if (autoBusy) return
+        autoBusy = true
+        scope.launch {
+            try {
+                val json = s.toString()
+                val fix = withContext(engine) { DevelopEngine.autoFix(handleFor(json), json) }
+                if (fix == null) { note = L.t("Correzione automatica non riuscita.", "Auto Fix failed."); return@launch }
+                if (settings !== s) return@launch // nel frattempo si è ripristinato: vale quello
+                val before = JSONObject(s.toString())
+                DevelopStore.merge(s, JSONObject(fix))
+                if (jsonSame(before, s)) note = L.t("Niente da correggere.", "Nothing to fix.")
+                else { resets++; changed() }
+            } finally { autoBusy = false }
+        }
+    }
+
     /**
      * «Oggetto (IA)»: scontorna di nuovo con tutti i tocchi della forma `sh` e salva lo scontorno nella forma (`seg`).
      * L'immagine del modello è la foto sviluppata senza ritaglio e senza maschere, come per le maschere IA di LightCraft.
@@ -568,6 +601,14 @@ fun DevelopEditor(lib: LibraryViewModel, photo: LibPhoto, ui: DevelopUi, positio
     }
 
     fun requestClose() { if (dirty()) confirmClose = true else onClose() }
+    if (newAspect) AspectDialog({ newAspect = false }) { a ->
+        newAspect = false
+        if (ASPECTS.none { it.first == a } && a !in aspects) { aspects = aspects + a; lib.settings.cropAspects = aspects }
+        val (x, y) = a.split(':').map { it.toInt() }
+        val (w, h) = dims()
+        settings?.let { DevelopStore.setPath(it, "crop.aspect", JSONArray(listOf(x, y))) }
+        setGeometry(DevelopEngine.cropFit(w, h, geometry().optDouble("angle", 0.0), x.toDouble() / y))
+    }
     androidx.activity.compose.BackHandler { requestClose() }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -604,6 +645,16 @@ fun DevelopEditor(lib: LibraryViewModel, photo: LibPhoto, ui: DevelopUi, positio
                                 modifier = Modifier.size(18.dp))
                         }
                         androidx.compose.material3.DropdownMenu(open, { open = false }) {
+                            androidx.compose.material3.DropdownMenuItem({ Text(L.t("Correzione automatica", "Auto Fix"), color = C.text) },
+                                onClick = { open = false; autoFix() })
+                            // le foto già in libreria restano sulla resa con cui sono nate: qui si passa a quella di adesso
+                            if ((settings?.optInt("process", 1) ?: 0) < DevelopEngine.latestProcess()) androidx.compose.material3.DropdownMenuItem(
+                                { Text(L.t("Aggiorna alla resa attuale", "Update to current process"), color = C.text) },
+                                onClick = {
+                                    open = false
+                                    settings?.put("process", DevelopEngine.latestProcess())
+                                    changed()
+                                })
                             androidx.compose.material3.DropdownMenuItem({ Text(L.t("Copia sviluppo…", "Copy develop settings…"), color = C.text) },
                                 onClick = { open = false; copying = true })
                             androidx.compose.material3.DropdownMenuItem({ Text(L.t("Crea copia virtuale…", "Create virtual copy…"), color = C.text) },
@@ -772,7 +823,25 @@ fun DevelopEditor(lib: LibraryViewModel, photo: LibPhoto, ui: DevelopUi, positio
                 } else if (section == MASKS && !showBefore && shown != null && Masks.editable(openMask) && Masks.kind(openMask) == "colorRange") {
                     val bw = shown.width
                     val bh = shown.height
-                    ColorPickOverlay(bw, bh) { o ->
+                    ColorPickOverlay(bw, bh, onArea = { a, b ->
+                        val st = settings
+                        val sh = Masks.shape(Masks.find(st, maskSel ?: -1))
+                        if (st != null && sh != null) scope.launch {
+                            val samples = sh.optJSONArray("samples") ?: JSONArray().also { sh.put("samples", it) }
+                            val room = MAX_COLORS - samples.length()
+                            if (room <= 0) { note = L.t("Hai già $MAX_COLORS colori: togline qualcuno.", "You already have $MAX_COLORS colours: remove some."); return@launch }
+                            val near = DoubleArray(samples.length() * 3) { i -> samples.getJSONArray(i / 3).getDouble(i % 3) }
+                            val json = st.toString()
+                            val found = withContext(engine) {
+                                DevelopEngine.colorArea(handleFor(json), json, bw, bh, a.x.toDouble(), a.y.toDouble(), b.x.toDouble(), b.y.toDouble(),
+                                    near, sh.optDouble("refine", 50.0), minOf(room, 8))
+                            } ?: return@launch
+                            if (found.isEmpty()) { note = L.t("I colori di quest'area ci sono già.", "This area's colours are already there."); return@launch }
+                            for (i in 0 until found.size / 3) samples.put(JSONArray().put(found[3 * i]).put(found[3 * i + 1]).put(found[3 * i + 2]))
+                            maskOverlay = true
+                            changed()
+                        }
+                    }) { o ->
                         val st = settings ?: return@ColorPickOverlay
                         val sh = Masks.shape(Masks.find(st, maskSel ?: -1)) ?: return@ColorPickOverlay
                         val json = st.toString()
@@ -780,7 +849,7 @@ fun DevelopEditor(lib: LibraryViewModel, photo: LibPhoto, ui: DevelopUi, positio
                             val lab = withContext(engine) { DevelopEngine.colorSample(handleFor(json), json, bw, bh, o.x.toDouble(), o.y.toDouble()) }
                                 ?: return@launch
                             val samples = sh.optJSONArray("samples") ?: JSONArray().also { sh.put("samples", it) }
-                            if (samples.length() >= 5) samples.remove(0) // al massimo 5, come in LightCraft: si toglie il più vecchio
+                            if (samples.length() >= MAX_COLORS) samples.remove(0) // come in LightCraft: si toglie il più vecchio
                             samples.put(JSONArray().put(lab[0]).put(lab[1]).put(lab[2]))
                             maskOverlay = true
                             changed()
@@ -975,9 +1044,9 @@ fun DevelopEditor(lib: LibraryViewModel, photo: LibPhoto, ui: DevelopUi, positio
                             }
                             if (Masks.editable(sel) && kind == "colorRange" && sh != null) {
                                 val samples = sh.optJSONArray("samples") ?: JSONArray()
-                                MaskHint(if (samples.length() == 0) L.t("Tocca la foto sul colore da scegliere (fino a 5).", "Tap the photo on the colour to pick (up to 5).")
-                                    else L.t("Tocca la foto per aggiungere un colore (fino a 5).", "Tap the photo to add a colour (up to 5)."))
-                                Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                MaskHint(if (samples.length() == 0) L.t("Tocca un colore sulla foto, o trascina per prendere quelli di un'area.", "Tap a colour on the photo, or drag to pick those of an area.")
+                                    else L.t("Tocca o trascina per aggiungere altri colori.", "Tap or drag to add more colours."))
+                                Row(Modifier.padding(vertical = 4.dp).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     for (i in 0 until samples.length()) {
                                         val c = samples.optJSONArray(i) ?: continue
                                         Box(Modifier.size(26.dp).clip(androidx.compose.foundation.shape.CircleShape)
@@ -1181,6 +1250,10 @@ fun DevelopEditor(lib: LibraryViewModel, photo: LibPhoto, ui: DevelopUi, positio
                                 "No profile for this lens" + (if (lensName.isNotEmpty()) " ($lensName)" else "") + ": profile corrections change nothing.")
                         }, color = C.muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 4.dp))
                     }
+                    // Auto Fix di LightCraft: luce e dominante di colore in un tocco, poi si ritocca con i cursori
+                    if (section == LIGHT) Row(Modifier.padding(top = 6.dp, bottom = 2.dp)) {
+                        Pill(if (autoBusy) L.t("Correggo…", "Fixing…") else L.t("Correzione automatica", "Auto Fix"), autoBusy) { autoFix() }
+                    }
                     // le correzioni del profilo contano solo con «Attiva correzioni obiettivo»
                     section.controls.filter { c -> section != OPTICS || !c.path.startsWith("optics.profile_") ||
                         settings?.let { DevelopStore.getPath(it, "optics.lens_profile") } == true }
@@ -1239,14 +1312,21 @@ fun DevelopEditor(lib: LibraryViewModel, photo: LibPhoto, ui: DevelopUi, positio
                                     Text(" " + (key ?: L.t("Rapporto", "Ratio")), color = if (on) Color.Black else C.text, fontSize = 13.sp)
                                 }
                                 androidx.compose.material3.DropdownMenu(open, { open = false }) {
-                                    ASPECTS.forEach { (name, ratio) ->
-                                        androidx.compose.material3.DropdownMenuItem({ Text(name, color = C.text) }, onClick = {
+                                    val mine = aspects.mapNotNull { a -> a.split(':').mapNotNull { it.toIntOrNull() }.takeIf { it.size == 2 }?.let { a to (it[0] to it[1]) } }
+                                    (ASPECTS + mine).forEach { (name, ratio) ->
+                                        val own = name in aspects
+                                        androidx.compose.material3.DropdownMenuItem({ Text(name, color = C.text) }, trailingIcon = if (!own) null else ({
+                                            androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Close, L.t("Togli", "Remove"), tint = C.muted,
+                                                modifier = Modifier.size(18.dp).clickable { aspects = aspects - name; lib.settings.cropAspects = aspects })
+                                        }), onClick = {
                                             open = false
                                             val (w, h) = dims()
                                             settings?.let { DevelopStore.setPath(it, "crop.aspect", org.json.JSONArray(listOf(ratio.first, ratio.second))) }
                                             setGeometry(DevelopEngine.cropFit(w, h, geometry().optDouble("angle", 0.0), ratio.first.toDouble() / ratio.second))
                                         })
                                     }
+                                    androidx.compose.material3.DropdownMenuItem({ Text(L.t("Nuova proporzione…", "New ratio…"), color = C.accent) },
+                                        onClick = { open = false; newAspect = true })
                                 }
                             }
                         }

@@ -706,6 +706,7 @@ private fun ActiveFilters(lib: LibraryViewModel) {
         if (lib.camera.isNotEmpty()) FilterTag(cameraName(lib.camera)) { lib.camera = "" }
         if (lib.flag.isNotEmpty()) FilterTag(flagText(lib.flag)) { lib.flag = "" }
         if (lib.fileType.isNotEmpty()) FilterTag(fileTypeName(lib.fileType)) { lib.fileType = "" }
+        if (lib.copies.isNotEmpty()) FilterTag(copiesName(lib.copies)) { lib.copies = "" }
     }
 }
 
@@ -719,6 +720,10 @@ private fun FilterTag(text: String, dot: Color? = null, onRemove: () -> Unit) {
         Spacer(Modifier.width(4.dp))
         Icon(Icons.Filled.Close, L.t("Togli", "Remove"), tint = C.muted, modifier = Modifier.size(15.dp))
     }
+}
+
+private fun copiesName(k: String) = when (k) {
+    "originals" -> L.t("Originali", "Originals"); "copies" -> L.t("Copie virtuali", "Virtual copies"); else -> L.t("Tutte", "All")
 }
 
 private fun fileTypeName(k: String) = when (k) { "raw" -> "RAW"; "jpeg" -> "JPEG"; "tiff" -> "TIFF / PSD"; else -> L.t("Tutti", "All") }
@@ -812,6 +817,7 @@ private fun AdvancedSearchSheet(lib: LibraryViewModel, onClose: () -> Unit) {
     var camera by remember { mutableStateOf(lib.camera) }
     var flag by remember { mutableStateOf(lib.flag) }
     var fileType by remember { mutableStateOf(lib.fileType) }
+    var copies by remember { mutableStateOf(lib.copies) }
     var pickDates by remember { mutableStateOf(false) }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val chipColors = FilterChipDefaults.filterChipColors(containerColor = C.card, labelColor = C.text,
@@ -893,6 +899,14 @@ private fun AdvancedSearchSheet(lib: LibraryViewModel, onClose: () -> Unit) {
                 }
             }
 
+            Section(L.t("Originali e copie virtuali", "Originals and virtual copies"))
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("", "originals", "copies").forEach { k ->
+                    RoundChip(copies == k, { copies = k }) { Text(copiesName(k), fontSize = 13.sp) }
+                }
+            }
+
         }
             Row(Modifier.fillMaxWidth().background(C.bg).padding(horizontal = 20.dp, vertical = 10.dp).navigationBarsPadding(),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -903,7 +917,7 @@ private fun AdvancedSearchSheet(lib: LibraryViewModel, onClose: () -> Unit) {
                 Spacer(Modifier.weight(1f))
                 PillButton(onClick = {
                     lib.text = text.trim(); lib.stars = stars; lib.dateFrom = from; lib.dateTo = to
-                    lib.labels = labels; lib.camera = camera; lib.flag = flag; lib.fileType = fileType
+                    lib.labels = labels; lib.camera = camera; lib.flag = flag; lib.fileType = fileType; lib.copies = copies
                     onClose()
                 }, primary = true) { Text(L.t("Applica", "Apply")) }
             }

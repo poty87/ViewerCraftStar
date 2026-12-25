@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -526,9 +527,14 @@ internal fun BrushOverlay(bmpW: Int, bmpH: Int, radiusDp: Float, erase: Boolean,
     }
 }
 
-/** Colore: un tocco sulla foto prende il colore in quel punto (`onPick` riceve il punto in pixel della foto sviluppata). */
+/**
+ * Colore: un tocco sulla foto prende il colore in quel punto; con `onArea`, trascinando si prendono i colori del
+ * rettangolo (i punti sono in pixel della foto sviluppata).
+ */
 @Composable
-internal fun ColorPickOverlay(bmpW: Int, bmpH: Int, onPick: (Offset) -> Unit) {
+internal fun ColorPickOverlay(bmpW: Int, bmpH: Int, onArea: ((Offset, Offset) -> Unit)? = null, onPick: (Offset) -> Unit) {
+    var drag by remember { mutableStateOf<Pair<Offset, Offset>?>(null) }
+    val area by rememberUpdatedState(onArea)
     var box by remember { mutableStateOf(IntSize.Zero) }
     val bw by rememberUpdatedState(bmpW)
     val bh by rememberUpdatedState(bmpH)
@@ -537,7 +543,59 @@ internal fun ColorPickOverlay(bmpW: Int, bmpH: Int, onPick: (Offset) -> Unit) {
             val rect = fitRect(box, bw, bh)
             if (rect.contains(p)) onPick(Offset((p.x - rect.left) * bw / rect.width, (p.y - rect.top) * bh / rect.height))
         })
-    })
+    }.pointerInput(onArea != null) {
+        if (onArea == null) return@pointerInput
+        fun inside(p: Offset): Offset {
+            val r = fitRect(box, bw, bh)
+            return Offset(p.x.coerceIn(r.left, r.right), p.y.coerceIn(r.top, r.bottom))
+        }
+        detectDragGestures(
+            onDragStart = { drag = inside(it) to inside(it) },
+            onDragCancel = { drag = null },
+            onDragEnd = {
+                val r = fitRect(box, bw, bh)
+                drag?.let { (a, b) ->
+                    fun px(p: Offset) = Offset((p.x - r.left) * bw / r.width, (p.y - r.top) * bh / r.height)
+                    if (kotlin.math.abs(a.x - b.x) > 8f && kotlin.math.abs(a.y - b.y) > 8f) area?.invoke(px(a), px(b))
+                }
+                drag = null
+            }) { change, _ ->
+            change.consume()
+            drag = drag?.let { it.first to inside(change.position) }
+        }
+    }) {
+        drag?.let { (a, b) ->
+            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                val at = Offset(minOf(a.x, b.x), minOf(a.y, b.y))
+                val size = androidx.compose.ui.geometry.Size(kotlin.math.abs(a.x - b.x), kotlin.math.abs(a.y - b.y))
+                drawRect(Color.White.copy(alpha = 0.18f), at, size)
+                drawRect(Color.White, at, size, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+            }
+        }
+    }
+}
+
+/** Una proporzione di ritaglio nuova: larghezza e altezza (`onSave` riceve «larghezza:altezza»). */
+@Composable
+internal fun AspectDialog(onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var w by remember { mutableStateOf("") }
+    var h by remember { mutableStateOf("") }
+    val digits = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
+    BlurDialog(onDismiss) {
+        DialogTitle(L.t("Nuova proporzione", "New ratio"))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(w, { w = it.filter(Char::isDigit).take(4) }, singleLine = true, keyboardOptions = digits,
+                label = { Text(L.t("Larghezza", "Width")) }, modifier = Modifier.weight(1f))
+            Text(":", color = C.text, fontSize = 18.sp)
+            OutlinedTextField(h, { h = it.filter(Char::isDigit).take(4) }, singleLine = true, keyboardOptions = digits,
+                label = { Text(L.t("Altezza", "Height")) }, modifier = Modifier.weight(1f))
+        }
+        DialogButtons(L.t("Annulla", "Cancel") to onDismiss, main = L.t("Salva", "Save") to {
+            val a = w.toIntOrNull() ?: 0
+            val b = h.toIntOrNull() ?: 0
+            if (a > 0 && b > 0) onSave("$a:$b")
+        })
+    }
 }
 
 /** «Rinomina»: il nome della maschera. */
