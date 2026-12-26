@@ -331,13 +331,19 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         val next = edits.toMutableMap()
         ids.forEach { id -> next[id] = change(next[id] ?: LibEdit()).copy(at = now, sent = 0) }
         // una modifica che riporta la foto com'è a casa non serve più
-        ids.forEach { id -> val e = next[id]; val p = idx.byId[id]; if (e != null && p != null && isNoop(e, p)) next.remove(id) }
+        ids.forEach { id -> val e = next[id]; val p = idx.byId[id]; if (e != null && p != null && !newDevelop(e, edits[id]) && isNoop(e, p)) next.remove(id) }
         edits = next
         memo = null
         LibraryEdits.save(getApplication(), idx.library, next)
         sendJob?.cancel()
         sendJob = viewModelScope.launch { delay(3000); sendPending() }
     }
+
+    /**
+     * Uno sviluppo appena salvato non può essere già arrivato a casa, anche se lì la firma è cambiata: succede riaprendo una
+     * foto mentre il PC applica la modifica di prima (la seconda spariva senza essere mai inviata, 26/12/2026).
+     */
+    private fun newDevelop(e: LibEdit, before: LibEdit?) = e.develop != null && e.develop != before?.develop
 
     private fun isNoop(e: LibEdit, p: LibPhoto) = e.copy == null && e.settledIn(p, index?.stackOf?.get(p.id), developSig(p.id, e))
 
@@ -882,6 +888,8 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         // non l'ha creata
         val kept = stored.filter { (id, e) ->
             if (e.copy != null) !copySettled(id, e, idx, made)
+            // uno sviluppo ancora da inviare non può essere arrivato: resta, a meno che a casa la foto sia già così
+            else if (e.develop != null && e.sent == 0L && id !in sameAsHome && id in idx.byId) true
             else idx.byId[id]?.let { !e.settledIn(it, idx.stackOf[id], if (id in sameAsHome) "=" + e.develop?.base else developSig(id, e)) }
                 ?: (e.trash == false && id in idx.trashById)
         }

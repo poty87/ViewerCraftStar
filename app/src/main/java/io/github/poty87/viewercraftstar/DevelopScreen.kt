@@ -586,7 +586,11 @@ fun DevelopEditor(lib: LibraryViewModel, photo: LibPhoto, ui: DevelopUi, positio
         val s = settings ?: return null
         val before = lib.edits[photo.id]
         val big = withContext(engine) { DevelopEngine.render(handle[0], s.toString(), 2048, true) }?.let { DevelopEngine.bitmap(it) }
-        lib.setDevelop(photo.id, s.toString(), base, big)
+        // se intanto il PC ha applicato la modifica da cui si era partiti, si riparte dalla firma di adesso
+        val from = withContext(Dispatchers.IO) {
+            DevelopStore.entry(context, idx.library, photo.id)?.takeIf { original != null && jsonSame(it.settings, original) }?.sig
+        } ?: base
+        lib.setDevelop(photo.id, s.toString(), from, big)
         return before
     }
 
